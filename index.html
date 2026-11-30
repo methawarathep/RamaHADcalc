@@ -800,6 +800,21 @@
     if(n===null || n===undefined || isNaN(n)) return null;
     return String(roundTo(n, maxDp));
   }
+  // The infusion pump shows 2 decimals and rounds halves UP: 0.203 -> 0.20,
+  // 0.205 -> 0.21, 0.207 -> 0.21. (toFixed alone gets 0.205 wrong because 0.205
+  // is stored as 0.20499999999999999.) The value is first cleaned to 12 decimals
+  // so floating-point noise cannot flip a true half. Used for every dose and
+  // rate that is displayed or transcribed; calculations stay unrounded.
+  function roundHalfUp(n, dp){
+    var a = Math.abs(n);
+    var r = Number(Math.round(Number(a.toFixed(12) + 'e' + dp)) + 'e-' + dp);
+    return n < 0 ? -r : r;
+  }
+  // Always exactly 2 decimals, like the pump: 0.2 -> "0.20", 30 -> "30.00".
+  function fmtPump(n){
+    if(n===null || n===undefined || isNaN(n)) return null;
+    return roundHalfUp(n, 2).toFixed(2);
+  }
   function escapeHtml(v){
     if(v===null || v===undefined) return '';
     return String(v).replace(/[&<>"']/g, function(c){
@@ -1065,6 +1080,15 @@
       state.lastEdited = 'rate';
       state.rate = parseFloat(this.value); if(isNaN(state.rate)) state.rate = null;
       recompute();
+    });
+    // While typing, a box keeps exactly what was typed; on leaving it, it is
+    // shown the way the pump shows it (2 decimals). Display only: the stored
+    // value, and so the calculation, is unchanged.
+    el.inpDose.addEventListener('blur', function(){
+      if(!el.inpDose.readOnly && state.dose!=null) el.inpDose.value = fmtPump(state.dose);
+    });
+    el.inpRate.addEventListener('blur', function(){
+      if(!el.inpRate.readOnly && state.rate!=null) el.inpRate.value = fmtPump(state.rate);
     });
 
     // Amiodarone drip duration: the two boxes are mutually exclusive, and
@@ -1750,8 +1774,8 @@
     el.inpDose.readOnly = computed; el.inpRate.readOnly = computed;
     el.wrapDose.classList.toggle('is-computed', computed);
     el.wrapRate.classList.toggle('is-computed', computed);
-    if(computed || document.activeElement!==el.inpDose) el.inpDose.value = state.dose!=null ? fmtNum(state.dose,3) : '';
-    if(computed || document.activeElement!==el.inpRate) el.inpRate.value = state.rate!=null ? fmtNum(state.rate,2) : '';
+    if(computed || document.activeElement!==el.inpDose) el.inpDose.value = state.dose!=null ? fmtPump(state.dose) : '';
+    if(computed || document.activeElement!==el.inpRate) el.inpRate.value = state.rate!=null ? fmtPump(state.rate) : '';
 
     var hint = '';
     if(state.drip){
@@ -1771,7 +1795,7 @@
     var html = '';
     if(state.dose!=null){
       if(d.doseMax!=null && state.dose > d.doseMax){
-        var msg = 'This dose ('+fmtNum(state.dose,3)+' '+d.doseUnit+') exceeds the maximum recommended dose of '+fmtNum(d.doseMax,3)+' '+d.doseUnit+'.';
+        var msg = 'This dose ('+fmtPump(state.dose)+' '+d.doseUnit+') exceeds the maximum recommended dose of '+fmtNum(d.doseMax,3)+' '+d.doseUnit+'.';
         html += alertHtml('danger', msg);
         state.criticalAlerts.push({ type:'danger', msg:msg });
       } else if((d.doseLower!=null && state.dose < d.doseLower) || (d.doseUpper!=null && state.dose > d.doseUpper)){
@@ -1825,10 +1849,10 @@
     var msg;
     if(p.bags > 1){
       msg = 'Stable for only ' + stab + ' hr after dilution, so the ' + p.hours + '-hr order (' + fmtNum(state.derivedAmountToAdd,2) + ' ' + unit +
-            ') is split into ' + p.bags + ' bags, q ' + stab + ' h \u00d7 ' + p.bags + ': each bag ' + perBag + ', run at ' + fmtNum(p.rate,2) +
+            ') is split into ' + p.bags + ' bags, q ' + stab + ' h \u00d7 ' + p.bags + ': each bag ' + perBag + ', run at ' + fmtPump(p.rate) +
             ' mL/hr for ' + p.bagHours + ' hr. Prepare the next bag fresh before hanging it.';
     } else {
-      msg = 'One bag (' + perBag + ') run at ' + fmtNum(p.rate,2) + ' mL/hr for ' + p.hours + ' hr \u2014 within the ' + stab + '-hr stability after dilution.';
+      msg = 'One bag (' + perBag + ') run at ' + fmtPump(p.rate) + ' mL/hr for ' + p.hours + ' hr \u2014 within the ' + stab + '-hr stability after dilution.';
     }
     return alertHtml('info', msg);
   }
@@ -1850,7 +1874,7 @@
     var label = product
       ? (product.name + ' ' + fmtNum(product.amount,3) + ' mg / ' + fmtNum(product.volumeML,2) + ' mL')
       : rule.fallbackLabel;
-    var msg = 'Calculated dose is ' + fmtNum(mgPerHr,2) + ' mg/hr (\u2265 ' + rule.thresholdMgPerHr +
+    var msg = 'Calculated dose is ' + fmtPump(mgPerHr) + ' mg/hr (\u2265 ' + rule.thresholdMgPerHr +
               ' mg/hr): the ' + label + ' product is preferred (cost-effectiveness).';
     if(product && state.productId===product.id) msg += ' Currently selected.';
     return alertHtml('info', msg);
@@ -1892,7 +1916,7 @@
     // bag runs for 12 hr, so a 24-hr order reads as the half-size bag.
     var dripTxt = (state.drip && state.drip.ready) ? ' in ' + state.drip.bagHours + ' hr' : '';
     html += ' IV drip' + dripTxt + ' via ' + rxTok(sel ? sel.route : null) + ' line, rate ' +
-            rxTok(fmtNum(state.rate,2)) + ' mL/hr (= ' + rxTok(fmtNum(state.dose,3)) + ' ' + escapeHtml(d.doseUnit) + ')';
+            rxTok(fmtPump(state.rate)) + ' mL/hr (= ' + rxTok(fmtPump(state.dose)) + ' ' + escapeHtml(d.doseUnit) + ')';
     // A 24-hr order is split into 12-hr bags, so the line ends "x 2 times".
     if(state.drip && state.drip.ready && state.drip.bags > 1) html += ' x ' + state.drip.bags + ' times';
 
