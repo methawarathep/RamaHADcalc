@@ -191,6 +191,12 @@
   .drug-card .class-label{ font-size:.78rem; font-weight:600; line-height:1.3; margin-top:2px; }
   .drug-card .class-sub{ font-size:.74rem; font-weight:500; line-height:1.3; }
 
+  .visit-counter{
+    margin:34px 0 4px; display:flex; flex-wrap:wrap; justify-content:center; gap:2px 18px;
+    font-size:.8rem; color:var(--ink-faint); text-align:center;
+  }
+  .visit-counter[hidden]{ display:none; }
+  .visit-counter strong{ color:var(--ink-soft); font-weight:600; font-variant-numeric:tabular-nums; }
   .no-results{ padding:44px 16px; text-align:center; color:var(--ink-soft); font-size:.95rem; }
 
   .data-note{
@@ -524,6 +530,10 @@
       </div>
       <div id="drug-grid" class="drug-grid" aria-live="polite"></div>
       <p id="no-results" class="no-results" hidden></p>
+      <p id="visit-counter" class="visit-counter" hidden>
+        <span>Visitors <strong id="visit-unique">0</strong></span>
+        <span>Total visits <strong id="visit-total">0</strong></span>
+      </p>
     </section>
 
     <section id="view-drug" class="view" hidden>
@@ -883,7 +893,7 @@
   var el = {};
   function cacheEls(){
     var ids = [
-      'btn-brand','btn-back','link-manual','search-input','drug-grid','no-results','intro-count','loading-state','data-note',
+      'btn-brand','btn-back','link-manual','visit-counter','visit-total','visit-unique','search-input','drug-grid','no-results','intro-count','loading-state','data-note',
       'view-home','view-drug','drug-title','drug-subtitle','drug-class-chip',
       'rx-box','rx-text','rx-alerts',
       'inp-bw','inp-ht','inp-gender','weight-computed','weight-chips',
@@ -997,6 +1007,7 @@
       el.dataNote.hidden = true;
     }
     renderHome();
+    startVisitTracking();
   }
   function onDbError(err){
     el.loadingState.hidden = true;
@@ -1004,6 +1015,102 @@
     el.noResults.hidden = false;
     el.noResults.textContent = 'Could not load the drug database. Check your connection and reload the page.' +
       (err && err.message ? ' (' + err.message + ')' : '');
+  }
+
+  /* =========================================================
+     Visitor counter
+     One anonymous ping per visit and one per drug page opened, sent to the
+     same Apps Script backend that serves the database (Code.gs). Only a
+     random browser ID and the drug's ID are sent — never a weight, dose,
+     rate or anything else typed into the calculator. Everything here is
+     fire-and-forget: if the backend is old, slow or unreachable the counter
+     stays hidden and the calculator is not affected in any way.
+     ========================================================= */
+  var VID_KEY = 'rama_had_vid';            // random id of this browser
+  var VID_ACK_KEY = 'rama_had_vid_ack';    // set once the backend has seen this id
+  var VISIT_SESSION_KEY = 'rama_had_visit_sent';  // one visit per browser session
+  var visitor = { id:'', isNew:false };
+  var visitStarted = false;
+
+  function randomVisitorId(){
+    var s = '';
+    try{
+      var a = new Uint8Array(16);
+      crypto.getRandomValues(a);
+      for(var i=0;i<a.length;i++) s += (a[i] % 36).toString(36);
+    }catch(e){
+      while(s.length < 16) s += Math.floor(Math.random()*36).toString(36);
+    }
+    return s;
+  }
+
+  function initVisitor(){
+    var id = '', acked = false, storageOk = true;
+    try{
+      id = localStorage.getItem(VID_KEY) || '';
+      if(!/^[a-z0-9]{6,40}$/.test(id)){
+        id = randomVisitorId();
+        localStorage.setItem(VID_KEY, id);
+      }
+      acked = localStorage.getItem(VID_ACK_KEY) === '1';
+    }catch(e){
+      storageOk = false;              // private mode etc.: cannot remember this browser
+      if(!id) id = randomVisitorId();
+    }
+    visitor.id = id;
+    visitor.isNew = storageOk && !acked;   // "unique visitor" only when we can remember it
+  }
+
+  function trackCall(kind, drugId, done){
+    try{
+      if(typeof google !== 'undefined' && google.script && google.script.run){
+        var run = google.script.run
+          .withSuccessHandler(function(d){ if(done) done(d); })
+          .withFailureHandler(function(){});
+        if(kind === 'visit') run.recordVisit(visitor.id, visitor.isNew);
+        else if(kind === 'drug') run.recordDrugOpen(visitor.id, drugId);
+        else run.getVisitStats();
+        return;
+      }
+      if(!API_URL || typeof fetch !== 'function') return;
+      var q = 'action=' + kind + '&vid=' + encodeURIComponent(visitor.id);
+      if(kind === 'visit') q += '&isNew=' + (visitor.isNew ? '1' : '0');
+      if(kind === 'drug') q += '&id=' + encodeURIComponent(drugId);
+      q += '&t=' + Date.now();
+      fetch(API_URL + (API_URL.indexOf('?')===-1 ? '?' : '&') + q,
+            { method:'GET', credentials:'omit', redirect:'follow' })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){ if(d && d.ok && done) done(d); })
+        .catch(function(){});
+    }catch(e){}
+  }
+
+  function showVisitCounter(d){
+    if(!d || typeof d.total !== 'number' || typeof d.unique !== 'number') return;
+    el.visitTotal.textContent = d.total.toLocaleString('en-US');
+    el.visitUnique.textContent = d.unique.toLocaleString('en-US');
+    el.visitCounter.hidden = false;
+  }
+
+  function startVisitTracking(){
+    if(visitStarted) return;      // the database can finish loading only once per page
+    visitStarted = true;
+    try{ initVisitor(); }catch(e){ return; }
+    var already = false;
+    try{ already = sessionStorage.getItem(VISIT_SESSION_KEY) === '1'; }catch(e){}
+    if(already){                  // a reload in the same session: just read the totals
+      trackCall('stats', null, showVisitCounter);
+      return;
+    }
+    trackCall('visit', null, function(d){
+      try{ sessionStorage.setItem(VISIT_SESSION_KEY, '1'); }catch(e){}
+      try{ localStorage.setItem(VID_ACK_KEY, '1'); }catch(e){}
+      showVisitCounter(d);
+    });
+  }
+
+  function trackDrugOpen(id){
+    if(visitor.id) trackCall('drug', id);
   }
 
   function bindEvents(){
@@ -1178,6 +1285,7 @@
     el.btnBack.hidden = false;
     el.linkManual.hidden = true;
     window.scrollTo(0,0);
+    trackDrugOpen(id);
 
     renderDrugPage(d);
   }
