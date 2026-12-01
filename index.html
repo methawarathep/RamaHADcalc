@@ -2116,6 +2116,14 @@
   /* =========================================================
      Section II — preparation
      ========================================================= */
+  // Concentrations that offer two diluents (e.g. NSS / D5W): the user's pick
+  // if it is one of the two, otherwise the first one listed (the default).
+  // Used by both the resolver and the Diluent drop-down so the transcription
+  // never reads a diluent the drop-down has not been given yet.
+  function pickDiluent(c){
+    return (state.diluent && (state.diluent===c.diluent1 || state.diluent===c.diluent2)) ? state.diluent : c.diluent1;
+  }
+
   function resolveSelectedConcentration(d){
     if(state.concSelection === 'custom'){
       if(state.customConc==null || !(state.customConc>0)) return null;
@@ -2134,7 +2142,7 @@
     return {
       concValue: c.concValue,
       concUnit: c.concUnit,
-      diluent: c.isUndiluted ? null : (c.diluent1 && c.diluent2 ? state.diluent : c.diluent1),
+      diluent: c.isUndiluted ? null : (c.diluent1 && c.diluent2 ? pickDiluent(c) : c.diluent1),
       route: c.route,
       isUndiluted: c.isUndiluted,
       isCustom: false
@@ -2165,7 +2173,7 @@
     } else if(mode==='preset' && preset.diluent1 && preset.diluent2){
       el.selDiluent.hidden=false; el.diluentFixed.hidden=true;
       el.selDiluent.innerHTML = '<option value="'+preset.diluent1+'">'+preset.diluent1+'</option><option value="'+preset.diluent2+'">'+preset.diluent2+'</option>';
-      if(!state.diluent) state.diluent = preset.diluent1;
+      state.diluent = pickDiluent(preset);
       el.selDiluent.value = state.diluent;
     } else if(mode==='preset'){
       el.selDiluent.hidden=true; el.diluentFixed.hidden=false;
