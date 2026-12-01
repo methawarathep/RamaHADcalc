@@ -121,6 +121,19 @@
     cursor:pointer; white-space:nowrap;
   }
   .btn-back:hover{ background:rgba(255,255,255,.2); }
+  .btn-manual{
+    display:inline-flex; align-items:center; gap:7px; text-decoration:none;
+    background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.28);
+    color:#fff; border-radius:999px; padding:5px 14px 5px 6px; font-size:.82rem; font-weight:500;
+    white-space:nowrap; cursor:pointer;
+  }
+  .btn-manual[hidden]{ display:none; }
+  .btn-manual:hover{ background:rgba(255,255,255,.2); }
+  .btn-manual .info-sign{
+    display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
+    width:22px; height:22px; border-radius:50%; background:#fff; color:var(--brand-deep);
+    font-family:var(--font-serif); font-weight:700; font-style:italic; font-size:.95rem; line-height:1;
+  }
 
   /* =========================================================
      Layout
@@ -484,6 +497,10 @@
         <span class="brand-text">RAMA HAD Calculator</span>
       </button>
       <button type="button" id="btn-back" class="btn-back" hidden>Back to search</button>
+      <a id="link-manual" class="btn-manual" href="https://docs.google.com/document/d/1WwDiW20Y-mG4ilAbssuZ0GaOZstI_Mgsev69eMBheKE/edit?usp=sharing" target="_blank" rel="noopener noreferrer" title="คู่มือการใช้งาน (เปิดในแท็บใหม่)" aria-label="คู่มือการใช้งาน — user manual, opens in a new tab">
+        <span class="info-sign" aria-hidden="true">i</span>
+        <span>คู่มือ</span>
+      </a>
     </div>
   </header>
 
@@ -866,7 +883,7 @@
   var el = {};
   function cacheEls(){
     var ids = [
-      'btn-brand','btn-back','search-input','drug-grid','no-results','intro-count','loading-state','data-note',
+      'btn-brand','btn-back','link-manual','search-input','drug-grid','no-results','intro-count','loading-state','data-note',
       'view-home','view-drug','drug-title','drug-subtitle','drug-class-chip',
       'rx-box','rx-text','rx-alerts',
       'inp-bw','inp-ht','inp-gender','weight-computed','weight-chips',
@@ -1133,6 +1150,7 @@
     el.viewHome.hidden = false;
     el.viewDrug.hidden = true;
     el.btnBack.hidden = true;
+    el.linkManual.hidden = false;
     window.scrollTo(0,0);
     renderHome();
   }
@@ -1158,6 +1176,7 @@
     el.viewHome.hidden = true;
     el.viewDrug.hidden = false;
     el.btnBack.hidden = false;
+    el.linkManual.hidden = true;
     window.scrollTo(0,0);
 
     renderDrugPage(d);
